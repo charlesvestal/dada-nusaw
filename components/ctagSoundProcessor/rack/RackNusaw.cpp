@@ -134,10 +134,12 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
             mix /= float(saw_count); // crude norm; Task 12 swaps for 1/sqrt(N).
 
             // Sub: sine, centered, added AFTER saw normalization so it isn't attenuated by 1/N.
-            v.sub_phase += sub_dphase;
-            if (v.sub_phase >= 1.f) v.sub_phase -= 1.f;
-            const float sub = std::sin(2.f * (float)M_PI * v.sub_phase) * fSubLvl;
-            mix += sub;
+            // Skip entirely when level is near zero (matches NuSaw reference nusaw_engine.cpp:484).
+            if (fSubLvl > 0.001f) {
+                v.sub_phase += sub_dphase;
+                if (v.sub_phase >= 1.f) v.sub_phase -= 1.f;
+                mix += std::sin(2.f * (float)M_PI * v.sub_phase) * fSubLvl;
+            }
 
             // Scale 0.6f (vs 0.3f single-saw): N-saw mix already normalized by 1/N.
             const float s = mix * v.amp_env.Process() * v.vel * 0.6f;
