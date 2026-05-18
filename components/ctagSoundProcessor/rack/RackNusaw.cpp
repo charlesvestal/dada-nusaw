@@ -57,7 +57,8 @@ void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
     v.vel           = velocity / 127.f;
     v.gate          = true;
     v.age           = 0;
-    v.saw_phase[0]  = 0.f;
+    // Task 6: reset all N saw phases so detuned bank starts in-phase (punchy attack).
+    std::fill(std::begin(v.saw_phase), std::end(v.saw_phase), 0.f);
     v.amp_env.Gate(true);
 }
 
@@ -87,15 +88,40 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         v.amp_env.SetSustain(fS);
         v.amp_env.SetRelease(0.001f + fR * 7.999f);
 
-        const float freq   = 440.f * std::pow(2.f, (v.note - 69) / 12.f);
-        const float dphase = freq / 44100.f;
+        const float freq = 440.f * std::pow(2.f, (v.note - 69) / 12.f);
+
+        // Task 6: decode saw count, quantized to {3, 5, 7, 9}.
+        MK_FLT_PAR_ABS_NOCV(fSaws, saws, 4095.f, 1.f)
+        const int saw_n_q = std::clamp(int(fSaws * 4.f), 0, 3);   // 0..3
+        const int sawCounts[4] = {3, 5, 7, 9};
+        const int saw_count = sawCounts[saw_n_q];
+        const int pairs = (saw_count - 1) / 2;                    // 1, 2, 3, 4
+
+        // Task 6: decode detune. NuSaw uses a fractional-frequency curve
+        // (D = f0 * 0.10 * curve(detune)); plan opts for a simpler cents model
+        // with triangular spacing (1, 3, 6, 10). Max ~30 cents at detune=1.
+        MK_FLT_PAR_ABS_NOCV(fDetune, detune, 4095.f, 1.f)
+        constexpr float detune_cents_max = 30.f;
+        const float tri[4] = {1.f, 3.f, 6.f, 10.f}; // triangular numbers
+        float ratios_up[4], ratios_dn[4];
+        for (int p = 0; p < pairs; p++) {
+            const float cents = fDetune * detune_cents_max * tri[p];
+            ratios_up[p] = std::pow(2.f,  cents / 1200.f);
+            ratios_dn[p] = std::pow(2.f, -cents / 1200.f);
+        }
 
         for (int i = 0; i < BUF_SZ; i++) {
-            float saw = 2.f * v.saw_phase[0] - 1.f;
-            v.saw_phase[0] += dphase;
-            if (v.saw_phase[0] >= 1.f) v.saw_phase[0] -= 1.f;
+            // center saw at f0
+            float mix = polyBlepSaw(v.saw_phase[0], freq / 44100.f);
+            // detuned pairs at f0*ratio_up[p] and f0*ratio_dn[p]
+            for (int p = 0; p < pairs; p++) {
+                mix += polyBlepSaw(v.saw_phase[1 + 2 * p], freq * ratios_up[p] / 44100.f);
+                mix += polyBlepSaw(v.saw_phase[2 + 2 * p], freq * ratios_dn[p] / 44100.f);
+            }
+            mix /= float(saw_count); // crude norm; Task 12 swaps for 1/sqrt(N).
 
-            const float s = saw * v.amp_env.Process() * v.vel * 0.3f;
+            // Scale 0.6f (vs 0.3f single-saw): N-saw mix already normalized by 1/N.
+            const float s = mix * v.amp_env.Process() * v.vel * 0.6f;
             nusaw_out_stereo[i * 2 + 0] += s;
             nusaw_out_stereo[i * 2 + 1] += s;
         }

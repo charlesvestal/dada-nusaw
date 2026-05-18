@@ -45,6 +45,25 @@ private:
     int findVoiceForNote(int n) const;
     int allocateVoice();
 
+    // PolyBLEP-corrected sawtooth oscillator.
+    // Returns one sample in [-1, +1] and advances `phase` by `dphase`.
+    // Trailing-discontinuity correction (saw wraps from +1 to -1 at phase=0).
+    static inline float polyBlepSaw(float &phase, float dphase) {
+        float t = phase;
+        float naive = 2.f * t - 1.f;
+        // PolyBLEP correction at discontinuity
+        if (t < dphase) {
+            float u = t / dphase;
+            naive -= (u + u - u * u - 1.f);
+        } else if (t > 1.f - dphase) {
+            float u = (t - 1.f) / dphase;
+            naive -= (u * u + u + u + 1.f);
+        }
+        phase += dphase;
+        if (phase >= 1.f) phase -= 1.f;
+        return naive;
+    }
+
     // rackgen: atomic param members
     // rackgen:hppMembers
 		atomic<int16_t> detune, spread, saws, sub_lvl, sub_oct, cutoff, reso, f_amt, attack, decay, sustain, release, f_a, f_d, f_s, f_r, vel, octave;
