@@ -36,6 +36,10 @@ private:
         float saw_phase[9] {0};
         float sub_phase    {0.f};
 
+        // Task 8: per-saw constant-power pan gains, recomputed per block.
+        float pan_L[9] {0};
+        float pan_R[9] {0};
+
         HELPERS::ctagADSREnv amp_env;
         HELPERS::ctagADSREnv filt_env;   // declared now; Task 9 will wire it
     };

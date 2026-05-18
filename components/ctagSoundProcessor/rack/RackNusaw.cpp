@@ -123,28 +123,66 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         const float sub_oct_mul[3] = {0.25f, 0.5f, 1.f};
         const float sub_dphase = (freq * sub_oct_mul[sub_oct_idx]) / 44100.f;
 
+        // Task 8: per-saw stereo pan-spread with constant-power law.
+        // Center saw stays centered; each detune pair is panned symmetrically outward.
+        // Outermost pair gets full spread; inner pairs progressively narrower.
+        MK_FLT_PAR_ABS_NOCV(fSpread, spread, 4095.f, 1.f)
+
+        auto setPan = [](float p, float &L, float &R) {
+            // constant-power pan: p in [-1, 1], -1 = full left, +1 = full right
+            const float a = (p + 1.f) * 0.25f * float(M_PI);   // p → [0, π/2]
+            L = std::cos(a);
+            R = std::sin(a);
+        };
+
+        // center saw — dead center
+        setPan(0.f, v.pan_L[0], v.pan_R[0]);
+
+        // detuned pairs — symmetric outward
+        for (int p = 0; p < pairs; p++) {
+            const float pos = fSpread * (float(p + 1) / float(pairs));  // outermost = full spread
+            setPan(+pos, v.pan_L[1 + 2 * p], v.pan_R[1 + 2 * p]);  // up-detune pair → right
+            setPan(-pos, v.pan_L[2 + 2 * p], v.pan_R[2 + 2 * p]);  // down-detune pair → left
+        }
+
         for (int i = 0; i < BUF_SZ; i++) {
+            float L = 0.f, R = 0.f;
+
+            // helper: render saw k at given dphase, accumulate with its pan
+            auto addSaw = [&](int k, float dphase) {
+                const float s = polyBlepSaw(v.saw_phase[k], dphase);
+                L += s * v.pan_L[k];
+                R += s * v.pan_R[k];
+            };
+
             // center saw at f0
-            float mix = polyBlepSaw(v.saw_phase[0], freq / 44100.f);
+            addSaw(0, freq / 44100.f);
+
             // detuned pairs at f0*ratio_up[p] and f0*ratio_dn[p]
             for (int p = 0; p < pairs; p++) {
-                mix += polyBlepSaw(v.saw_phase[1 + 2 * p], freq * ratios_up[p] / 44100.f);
-                mix += polyBlepSaw(v.saw_phase[2 + 2 * p], freq * ratios_dn[p] / 44100.f);
+                addSaw(1 + 2 * p, freq * ratios_up[p] / 44100.f);
+                addSaw(2 + 2 * p, freq * ratios_dn[p] / 44100.f);
             }
-            mix /= float(saw_count); // crude norm; Task 12 swaps for 1/sqrt(N).
 
-            // Sub: sine, centered, added AFTER saw normalization so it isn't attenuated by 1/N.
-            // Skip entirely when level is near zero (matches NuSaw reference nusaw_engine.cpp:484).
+            // crude saw-count norm; Task 12 swaps for 1/sqrt(N).
+            L /= float(saw_count);
+            R /= float(saw_count);
+
+            // Sub: sine, centered (constant-power 0.7071 to both L/R), added AFTER saw
+            // normalization so it isn't attenuated by 1/N. Skip when level near zero
+            // (matches NuSaw reference nusaw_engine.cpp:484, 491-492).
             if (fSubLvl > 0.001f) {
                 v.sub_phase += sub_dphase;
                 if (v.sub_phase >= 1.f) v.sub_phase -= 1.f;
-                mix += std::sin(2.f * (float)M_PI * v.sub_phase) * fSubLvl;
+                const float sub = std::sin(2.f * (float)M_PI * v.sub_phase) * fSubLvl;
+                L += sub * 0.7071f;
+                R += sub * 0.7071f;
             }
 
             // Scale 0.6f (vs 0.3f single-saw): N-saw mix already normalized by 1/N.
-            const float s = mix * v.amp_env.Process() * v.vel * 0.6f;
-            nusaw_out_stereo[i * 2 + 0] += s;
-            nusaw_out_stereo[i * 2 + 1] += s;
+            const float env = v.amp_env.Process() * v.vel * 0.6f;
+            nusaw_out_stereo[i * 2 + 0] += L * env;
+            nusaw_out_stereo[i * 2 + 1] += R * env;
         }
 
         // Reset voice when envelope finishes its release.
