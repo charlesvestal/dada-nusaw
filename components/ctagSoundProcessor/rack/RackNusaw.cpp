@@ -35,49 +35,74 @@ void RackNusaw::Init(const GrooveBoxRackInitData *initdata) {
 // rackgen:cppRegs
 
     this->enabled  = false;
-    this->gate     = false;
-    this->cur_note = 60;
-    this->cur_vel  = 0;
 
     // TODO: initialise your DSP here.
 }
 
+int RackNusaw::findVoiceForNote(int n) const {
+    for (int i = 0; i < (int)voices_.size(); ++i)
+        if (voices_[i].note == n) return i;
+    return -1;
+}
+
+int RackNusaw::allocateVoice() {
+    // Task 5: simple — always voice 0. Task 10 implements oldest-finished / steal.
+    return 0;
+}
+
 void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
-    note_  = note;
-    vel_   = velocity / 127.f;
-    phase_ = 0.f;
-    amp_env_.Gate(true);
+    int idx = allocateVoice();
+    auto &v = voices_[idx];
+    v.note          = note;
+    v.vel           = velocity / 127.f;
+    v.gate          = true;
+    v.age           = 0;
+    v.saw_phase[0]  = 0.f;
+    v.amp_env.Gate(true);
 }
 
 void RackNusaw::noteOff(uint8_t note, uint8_t velocity) {
-    if (note == note_) amp_env_.Gate(false);
+    int idx = findVoiceForNote(note);
+    if (idx < 0) return;
+    auto &v = voices_[idx];
+    v.gate = false;
+    v.amp_env.Gate(false);
 }
 
 void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
     if (!this->enabled) return;
     std::fill_n(nusaw_out_stereo, BUF_SZ * 2, 0.f);
-    if (note_ < 0) return;
 
+    // Param decode shared across voices.
     MK_FLT_PAR_ABS_NOCV(fA, attack,  4095.f, 1.f)
     MK_FLT_PAR_ABS_NOCV(fD, decay,   4095.f, 1.f)
     MK_FLT_PAR_ABS_NOCV(fS, sustain, 4095.f, 1.f)
     MK_FLT_PAR_ABS_NOCV(fR, release, 4095.f, 1.f)
-    amp_env_.SetAttack (0.001f + fA * 4.999f);
-    amp_env_.SetDecay  (0.001f + fD * 4.999f);
-    amp_env_.SetSustain(fS);
-    amp_env_.SetRelease(0.001f + fR * 7.999f);
 
-    const float freq   = 440.f * std::pow(2.f, (note_ - 69) / 12.f);
-    const float dphase = freq / 44100.f;
+    for (auto &v : voices_) {
+        if (v.note < 0) continue;
 
-    for (int i = 0; i < BUF_SZ; i++) {
-        // naive saw in [-1, 1)
-        float saw = 2.f * phase_ - 1.f;
-        phase_ += dphase;
-        if (phase_ >= 1.f) phase_ -= 1.f;
+        v.amp_env.SetAttack (0.001f + fA * 4.999f);
+        v.amp_env.SetDecay  (0.001f + fD * 4.999f);
+        v.amp_env.SetSustain(fS);
+        v.amp_env.SetRelease(0.001f + fR * 7.999f);
 
-        const float s = saw * amp_env_.Process() * vel_ * 0.3f;
-        nusaw_out_stereo[i * 2 + 0] = s;
-        nusaw_out_stereo[i * 2 + 1] = s;
+        const float freq   = 440.f * std::pow(2.f, (v.note - 69) / 12.f);
+        const float dphase = freq / 44100.f;
+
+        for (int i = 0; i < BUF_SZ; i++) {
+            float saw = 2.f * v.saw_phase[0] - 1.f;
+            v.saw_phase[0] += dphase;
+            if (v.saw_phase[0] >= 1.f) v.saw_phase[0] -= 1.f;
+
+            const float s = saw * v.amp_env.Process() * v.vel * 0.3f;
+            nusaw_out_stereo[i * 2 + 0] += s;
+            nusaw_out_stereo[i * 2 + 1] += s;
+        }
+
+        // Reset voice when envelope finishes its release.
+        if (v.amp_env.GetState() == HELPERS::ctagADSREnv::env_idle && !v.gate) v.note = -1;
+
+        v.age++;
     }
 }
