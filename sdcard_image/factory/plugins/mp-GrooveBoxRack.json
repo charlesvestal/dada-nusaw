@@ -2947,12 +2947,12 @@
         },
         {
           "id": "ch9_nusaw_saws",
-          "current": 1536,
+          "current": 2560,
           "cv": -1
         },
         {
           "id": "ch9_nusaw_sub_lvl",
-          "current": 1024,
+          "current": 0,
           "cv": -1
         },
         {
@@ -2967,12 +2967,12 @@
         },
         {
           "id": "ch9_nusaw_reso",
-          "current": 1024,
+          "current": 0,
           "cv": -1
         },
         {
           "id": "ch9_nusaw_f_amt",
-          "current": 0,
+          "current": 1632,
           "cv": -1
         },
         {
@@ -2982,7 +2982,7 @@
         },
         {
           "id": "ch9_nusaw_decay",
-          "current": 1024,
+          "current": 2240,
           "cv": -1
         },
         {
@@ -2992,7 +2992,7 @@
         },
         {
           "id": "ch9_nusaw_release",
-          "current": 1024,
+          "current": 2240,
           "cv": -1
         },
         {
@@ -3002,17 +3002,17 @@
         },
         {
           "id": "ch9_nusaw_f_d",
-          "current": 1536,
+          "current": 2048,
           "cv": -1
         },
         {
           "id": "ch9_nusaw_f_s",
-          "current": 768,
+          "current": 1216,
           "cv": -1
         },
         {
           "id": "ch9_nusaw_f_r",
-          "current": 1024,
+          "current": 2048,
           "cv": -1
         },
         {
