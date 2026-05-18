@@ -68,6 +68,12 @@ private:
         // Task 9: per-voice, per-channel SVF (state-variable filter), lowpass tap.
         Svf2 filter_L_;
         Svf2 filter_R_;
+
+        // Task 12: per-voice, per-channel 1-pole DC-blocking HPF state.
+        // NuSaw nusaw_engine.h:65-66 — applied between osc-mix and SVF.
+        // y[n] = x[n] - x[n-1] + R * y[n-1], R = HPF_R = 0.99715 (~20Hz at 44.1k).
+        float hpf_x_L {0.f}, hpf_y_L {0.f};
+        float hpf_x_R {0.f}, hpf_y_R {0.f};
     };
 
     std::array<NusawVoice, 4> voices_;

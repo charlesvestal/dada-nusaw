@@ -107,6 +107,10 @@ void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
     // Matches NuSaw nusaw_engine.cpp:275-279 (resets ic1eq/ic2eq stereo on every note-on).
     v.filter_L_.reset();
     v.filter_R_.reset();
+    // Task 12: DC-blocking HPF state reset on every note-on
+    // (NuSaw nusaw_engine.cpp:270-273).
+    v.hpf_x_L = 0.f; v.hpf_y_L = 0.f;
+    v.hpf_x_R = 0.f; v.hpf_y_R = 0.f;
     // Envelope gate — ctagADSREnv::Gate(true) implements smooth retrig from current
     // level (matches NuSaw nusaw_engine.cpp:281-283 "smooth retrigger: start from current level").
     v.amp_env.Gate(true);
@@ -241,6 +245,18 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         constexpr float DRIFT_AMOUNT = 0.0002f;
         constexpr float DRIFT_COEFF  = 0.00114f;
 
+        // Task 12: RMS-equal loudness normalization (NuSaw nusaw_engine.cpp:442-445).
+        //   norm = 1 / sqrt(1 + (N - 1) * gs^2)
+        // Energy budget: center contributes 1^2, each of (N-1) sides contributes gs^2.
+        // Constant-power panning preserves total energy across L/R, so the same
+        // scalar applies to both channels. Per-block: depends on saw_count and gs
+        // (both constant for the block), so hoisted outside the per-sample loop.
+        const float norm = 1.f / std::sqrt(1.f + float(saw_count - 1) * gs * gs);
+
+        // Task 12: DC-blocking HPF coefficient (NuSaw nusaw_engine.cpp:38-39).
+        //   HPF_R = 1 - 2*pi*20/44100 ≈ 0.99715 (corner ~20 Hz).
+        constexpr float HPF_R = 0.99715f;
+
         for (int i = 0; i < BUF_SZ; i++) {
             float L = 0.f, R = 0.f;
 
@@ -268,12 +284,14 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
                 addSaw(2 + 2 * p, freq * ratios_dn[p] / 44100.f, gs);
             }
 
-            // crude saw-count norm; Task 12 swaps for 1/sqrt(N).
-            L /= float(saw_count);
-            R /= float(saw_count);
+            // Task 12: RMS-equal saw-count + spread normalization
+            // (NuSaw nusaw_engine.cpp:442-445, 480-481): norm = 1/sqrt(1 + (N-1)*gs^2).
+            // Applied to saw mix BEFORE adding the sub (matches NuSaw 480-481 vs 491-492).
+            L *= norm;
+            R *= norm;
 
             // Sub: sine, centered (constant-power 0.7071 to both L/R), added AFTER saw
-            // normalization so it isn't attenuated by 1/N. Skip when level near zero
+            // normalization so it isn't attenuated. Skip when level near zero
             // (matches NuSaw reference nusaw_engine.cpp:484, 491-492).
             if (fSubLvl > 0.001f) {
                 v.sub_phase += sub_dphase;
@@ -282,6 +300,16 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
                 L += sub * 0.7071f;
                 R += sub * 0.7071f;
             }
+
+            // Task 12: per-voice 1-pole DC-blocking HPF (NuSaw nusaw_engine.cpp:495-504).
+            // Applied to (osc_mix + sub) BEFORE the SVF lowpass.
+            //   y[n] = x[n] - x[n-1] + R * y[n-1]
+            const float hpf_l = L - v.hpf_x_L + HPF_R * v.hpf_y_L;
+            v.hpf_x_L = L;  v.hpf_y_L = hpf_l;
+            L = hpf_l;
+            const float hpf_r = R - v.hpf_x_R + HPF_R * v.hpf_y_R;
+            v.hpf_x_R = R;  v.hpf_y_R = hpf_r;
+            R = hpf_r;
 
             // Task 9: filter env step + per-sample cutoff modulation + SVF on L and R.
             const float fenv = v.filt_env.Process();
@@ -299,7 +327,10 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
             L = v.filter_L_.lp(L, g, fk);
             R = v.filter_R_.lp(R, g, fk);
 
-            // Scale 0.6f (vs 0.3f single-saw): N-saw mix already normalized by 1/N.
+            // Scale 0.6f (vs 0.3f single-saw): N-saw mix already RMS-normalized
+            // (Task 12, NuSaw nusaw_engine.cpp:442-445). NuSaw uses master_vol = vol*0.3
+            // (nusaw_engine.cpp:395) over master volume up to ~1.0; our 0.6 here is the
+            // analogous polyphony headroom factor.
             const float env = v.amp_env.Process() * v.vel * 0.6f;
             nusaw_out_stereo[i * 2 + 0] += L * env;
             nusaw_out_stereo[i * 2 + 1] += R * env;
