@@ -65,7 +65,11 @@ void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
     }
     // Sub starts at zero-crossing for a clean, deterministic attack.
     v.sub_phase = 0.f;
+    // Task 9: reset per-voice filter state and gate filter env.
+    v.filter_L_.reset();
+    v.filter_R_.reset();
     v.amp_env.Gate(true);
+    v.filt_env.Gate(true);
 }
 
 void RackNusaw::noteOff(uint8_t note, uint8_t velocity) {
@@ -74,6 +78,7 @@ void RackNusaw::noteOff(uint8_t note, uint8_t velocity) {
     auto &v = voices_[idx];
     v.gate = false;
     v.amp_env.Gate(false);
+    v.filt_env.Gate(false);
 }
 
 void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
@@ -93,6 +98,21 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         v.amp_env.SetDecay  (0.001f + fD * 4.999f);
         v.amp_env.SetSustain(fS);
         v.amp_env.SetRelease(0.001f + fR * 7.999f);
+
+        // Task 9: filter params (per-block) + filter env A/D/S/R.
+        MK_FLT_PAR_ABS_NOCV(fCut, cutoff, 4095.f, 1.f)
+        MK_FLT_PAR_ABS_NOCV(fReso, reso, 4095.f, 1.f)
+        MK_FLT_PAR_ABS_NOCV(fFamt, f_amt, 4095.f, 1.f)
+        const float fenv_amt = (fFamt - 0.5f) * 2.f;   // bipolar -1..+1 around center (CC 64)
+
+        MK_FLT_PAR_ABS_NOCV(fFa, f_a, 4095.f, 1.f)
+        MK_FLT_PAR_ABS_NOCV(fFd, f_d, 4095.f, 1.f)
+        MK_FLT_PAR_ABS_NOCV(fFs, f_s, 4095.f, 1.f)
+        MK_FLT_PAR_ABS_NOCV(fFr, f_r, 4095.f, 1.f)
+        v.filt_env.SetAttack (0.001f + fFa * 4.999f);
+        v.filt_env.SetDecay  (0.001f + fFd * 4.999f);
+        v.filt_env.SetSustain(fFs);
+        v.filt_env.SetRelease(0.001f + fFr * 7.999f);
 
         const float freq = 440.f * std::pow(2.f, (v.note - 69) / 12.f);
 
@@ -178,6 +198,21 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
                 L += sub * 0.7071f;
                 R += sub * 0.7071f;
             }
+
+            // Task 9: filter env step + per-sample cutoff modulation + SVF on L and R.
+            const float fenv = v.filt_env.Process();
+
+            // base cutoff: 20 .. 18 kHz on a log curve, modulated by env (±4 octaves max)
+            float cutoff_hz = 20.f * std::pow(900.f, fCut);          // 20 * 900^0 = 20; 20 * 900^1 = 18000
+            cutoff_hz *= std::pow(2.f, fenv_amt * fenv * 4.f);       // ±4 octaves of env modulation
+            cutoff_hz = std::clamp(cutoff_hz, 20.f, 18000.f);
+
+            // coefficients (per-sample; could be hoisted to per-block if cutoff weren't env-modulated)
+            const float g = std::tan(float(M_PI) * cutoff_hz / 44100.f);
+            const float k = 2.f - 1.95f * fReso;   // 2.0..0.05 → low to high Q
+
+            L = v.filter_L_.lp(L, g, k);
+            R = v.filter_R_.lp(R, g, k);
 
             // Scale 0.6f (vs 0.3f single-saw): N-saw mix already normalized by 1/N.
             const float env = v.amp_env.Process() * v.vel * 0.6f;

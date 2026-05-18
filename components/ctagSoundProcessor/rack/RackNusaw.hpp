@@ -15,6 +15,23 @@ SPDX-License-Identifier: GPL-3.0-only
 using namespace CTAG::SP;
 using namespace std;
 
+// Topology-preserving SVF (Vadim Zavalishin), lowpass tap.
+// g = tan(π · fc / fs), k = 1/Q (set k near 0 for high resonance).
+struct Svf2 {
+    float ic1eq {0.f};
+    float ic2eq {0.f};
+    void  reset() { ic1eq = 0.f; ic2eq = 0.f; }
+    float lp(float x, float g, float k) {
+        const float a1 = 1.f / (1.f + g * (g + k));
+        const float v3 = x - ic2eq;
+        const float v1 = a1 * (ic1eq + g * v3);
+        const float v2 = ic2eq + g * v1;
+        ic1eq = 2.f * v1 - ic1eq;
+        ic2eq = 2.f * v2 - ic2eq;
+        return v2;  // lowpass output
+    }
+};
+
 class RackNusaw {
 public:
     void Init(const GrooveBoxRackInitData *initdata);
@@ -42,6 +59,10 @@ private:
 
         HELPERS::ctagADSREnv amp_env;
         HELPERS::ctagADSREnv filt_env;   // declared now; Task 9 will wire it
+
+        // Task 9: per-voice, per-channel SVF (state-variable filter), lowpass tap.
+        Svf2 filter_L_;
+        Svf2 filter_R_;
     };
 
     std::array<NusawVoice, 4> voices_;
