@@ -21,7 +21,7 @@ public:
     void noteOff(uint8_t note, uint8_t velocity);
 
     bool  enabled;
-    float out[BUF_SZ];
+    float nusaw_out_stereo[BUF_SZ * 2];
 
 private:
     bool    gate;

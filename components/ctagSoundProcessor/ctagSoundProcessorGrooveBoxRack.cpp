@@ -689,7 +689,7 @@ void ctagSoundProcessorGrooveBoxRack::Process(const ProcessData& data){
 
         ch9_nusaw.Process(idata);
         if (ch9_nusaw.enabled) {
-            mixRenderOutputMono(ch9_nusaw.out, ch9.level, ch9.pan, ch9.send1, ch9.send2);
+            mixRenderOutputStereo(ch9_nusaw.nusaw_out_stereo, ch9.level, ch9.pan, ch9.send1, ch9.send2);
         }
         ch9_smp.track_length = ch9.track_length;
         ch9_smp.Process(idata);

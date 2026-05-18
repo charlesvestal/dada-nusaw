@@ -54,7 +54,7 @@ void RackNusaw::noteOff(uint8_t note, uint8_t velocity) {
 void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
     if (!this->enabled) return;
 
-    std::fill_n(out, BUF_SZ, 0.f);
+    std::fill_n(nusaw_out_stereo, BUF_SZ * 2, 0.f);
 
     // Param scaling (see ctagSoundProcessorGrooveBoxRack.hpp for macros):
     //   MK_FLT_PAR_ABS_NOCV(fCutoff, cutoff, 4095.f, 1.f)
