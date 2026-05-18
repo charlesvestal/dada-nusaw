@@ -139,6 +139,23 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
     MK_FLT_PAR_ABS_NOCV(fS, sustain, 4095.f, 1.f)
     MK_FLT_PAR_ABS_NOCV(fR, release, 4095.f, 1.f)
 
+    // Task 13: octave transpose, -3..+3 octaves (7 discrete steps).
+    // NuSaw applies this as `note + octave_transpose * 12` at note-on
+    // (nusaw_engine.cpp:257). We re-apply it per-block so a CC change while
+    // the note is held re-pitches the voice immediately (which is the only
+    // sensible behavior in a CC-controlled rack; note vs freq state is not
+    // separately stored). CC default 64 → fOctave≈0.5 → 0 transpose.
+    MK_FLT_PAR_ABS_NOCV(fOctave, octave, 4095.f, 1.f)
+    const int oct_xpose = std::clamp(int(std::round(fOctave * 6.f)) - 3, -3, 3);
+    const int oct_semis = oct_xpose * 12;
+
+    // Task 13: velocity sensitivity (NuSaw nusaw_engine.cpp:409):
+    //   vel_gain = 1 - vel_sens + vel_sens * velocity
+    // Linear interpolation between "velocity ignored" (vel_sens=0 → 1.0)
+    // and "full velocity scaling" (vel_sens=1 → velocity). CC default 64
+    // → fVel≈0.5 → ~50% sensitivity.
+    MK_FLT_PAR_ABS_NOCV(fVel, vel, 4095.f, 1.f)
+
     for (auto &v : voices_) {
         if (v.note < 0) continue;
 
@@ -165,7 +182,11 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         v.filt_env.SetSustain(fFs);
         v.filt_env.SetRelease(0.001f + fFr * 7.999f);
 
-        const float freq = 440.f * std::pow(2.f, (v.note - 69) / 12.f);
+        const float freq = 440.f * std::pow(2.f, (v.note + oct_semis - 69) / 12.f);
+
+        // Task 13: per-voice velocity gain (NuSaw nusaw_engine.cpp:409).
+        // Hoisted per-voice (constant for the block).
+        const float vel_norm = 1.f - fVel + fVel * v.vel;
 
         // Task 6: decode saw count, quantized to {3, 5, 7, 9}.
         MK_FLT_PAR_ABS_NOCV(fSaws, saws, 4095.f, 1.f)
@@ -331,7 +352,7 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
             // (Task 12, NuSaw nusaw_engine.cpp:442-445). NuSaw uses master_vol = vol*0.3
             // (nusaw_engine.cpp:395) over master volume up to ~1.0; our 0.6 here is the
             // analogous polyphony headroom factor.
-            const float env = v.amp_env.Process() * v.vel * 0.6f;
+            const float env = v.amp_env.Process() * vel_norm * 0.6f;
             nusaw_out_stereo[i * 2 + 0] += L * env;
             nusaw_out_stereo[i * 2 + 1] += R * env;
         }
