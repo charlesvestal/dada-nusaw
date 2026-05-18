@@ -53,6 +53,11 @@ private:
         float saw_phase[9] {0};
         float sub_phase    {0.f};
 
+        // Task 11: per-saw analog pitch drift state (one-pole LPF over white noise).
+        // Matches NuSaw nusaw_engine.h:58-59 (`float drift[NSAW_MAX_OSC_VOICES]`).
+        // Reset to 0.f on every note-on (NuSaw nusaw_engine.cpp:260-264).
+        float drift[9] {0};
+
         // Task 8: per-saw constant-power pan gains, recomputed per block.
         float pan_L[9] {0};
         float pan_R[9] {0};

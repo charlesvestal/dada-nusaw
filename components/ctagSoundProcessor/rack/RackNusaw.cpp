@@ -95,6 +95,11 @@ void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
     for (auto &p : v.saw_phase) {
         p = float(std::rand()) / float(RAND_MAX);
     }
+    // Task 11: zero per-saw drift state on note-on
+    // (NuSaw nusaw_engine.cpp:260-264 — drift[j] = 0.0f alongside random phase init).
+    for (auto &d : v.drift) {
+        d = 0.f;
+    }
     // Sub starts at zero-crossing for a clean, deterministic attack
     // (NuSaw nusaw_engine.cpp:267).
     v.sub_phase = 0.f;
@@ -227,12 +232,29 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         float gs = fSpread * std::sqrt(fSpread) * SIDE_GAIN_SCALE;
         if (gs < SIDE_GAIN_FLOOR) gs = SIDE_GAIN_FLOOR;
 
+        // Task 11: analog pitch drift constants (NuSaw nusaw_engine.cpp:53-57).
+        //   DRIFT_AMOUNT = 0.0002 (~0.35 cents = 0.02% f0 at drift = +/-1.0)
+        //   DRIFT_COEFF  = 0.00114 (~8 Hz one-pole LPF at 44100Hz)
+        // Per-sample update: drift += (noise - drift) * DRIFT_COEFF,
+        // where noise is uniform in [-1, +1]. NuSaw uses xorshift32; we use std::rand()
+        // to match the codebase precedent (phase init also uses std::rand(), Task 6).
+        constexpr float DRIFT_AMOUNT = 0.0002f;
+        constexpr float DRIFT_COEFF  = 0.00114f;
+
         for (int i = 0; i < BUF_SZ; i++) {
             float L = 0.f, R = 0.f;
 
-            // helper: render saw k at given dphase, accumulate with its pan & gain
+            // helper: render saw k at given (drift-modulated) dphase, accumulate with pan & gain.
+            // NuSaw applies drift multiplicatively to the per-saw increment
+            // (nusaw_engine.cpp:453-460): inc_j = (inc0 + coeff[j]*dInc) * (1 + drift[j]*AMOUNT).
             auto addSaw = [&](int k, float dphase, float gain) {
-                const float s = polyBlepSaw(v.saw_phase[k], dphase) * gain;
+                // Per-saw drift tick: one-pole LPF over white noise in [-1,+1]
+                // (NuSaw nusaw_engine.cpp:455-456). Per-sample, per-saw.
+                const float noise = (float(std::rand()) / float(RAND_MAX)) * 2.f - 1.f;
+                v.drift[k] += (noise - v.drift[k]) * DRIFT_COEFF;
+                const float drift_mult = 1.f + v.drift[k] * DRIFT_AMOUNT;
+                const float dp = dphase * drift_mult;
+                const float s = polyBlepSaw(v.saw_phase[k], dp) * gain;
                 L += s * v.pan_L[k];
                 R += s * v.pan_R[k];
             };
