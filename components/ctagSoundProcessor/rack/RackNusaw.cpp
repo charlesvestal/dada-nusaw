@@ -4,6 +4,7 @@ SPDX-License-Identifier: GPL-3.0-only
 ***************/
 
 #include <algorithm>
+#include <cmath>
 #include "RackSynth.hpp"
 #include "RackNusaw.hpp"
 #include "../ctagSoundProcessorGrooveBoxRack.hpp"
@@ -42,26 +43,41 @@ void RackNusaw::Init(const GrooveBoxRackInitData *initdata) {
 }
 
 void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
-    cur_note = note;
-    cur_vel  = velocity;
-    gate     = (velocity > 0);
+    note_  = note;
+    vel_   = velocity / 127.f;
+    phase_ = 0.f;
+    amp_env_.Gate(true);
 }
 
 void RackNusaw::noteOff(uint8_t note, uint8_t velocity) {
-    if (note == cur_note) gate = false;
+    if (note == note_) amp_env_.Gate(false);
 }
 
 void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
     if (!this->enabled) return;
-
     std::fill_n(nusaw_out_stereo, BUF_SZ * 2, 0.f);
+    if (note_ < 0) return;
 
-    // Param scaling (see ctagSoundProcessorGrooveBoxRack.hpp for macros):
-    //   MK_FLT_PAR_ABS_NOCV(fCutoff, cutoff, 4095.f, 1.f)
-    //   MK_FLT_PAR_ABS_MIN_MAX_NOCV(fDecay, decay, 4095.f, 5.f, 2000.f)
-    //
-    // float freq = stmlib::SemitonesToRatio(cur_note - 69) * 440.f;  // cur_note → Hz
+    MK_FLT_PAR_ABS_NOCV(fA, attack,  4095.f, 1.f)
+    MK_FLT_PAR_ABS_NOCV(fD, decay,   4095.f, 1.f)
+    MK_FLT_PAR_ABS_NOCV(fS, sustain, 4095.f, 1.f)
+    MK_FLT_PAR_ABS_NOCV(fR, release, 4095.f, 1.f)
+    amp_env_.SetAttack (0.001f + fA * 4.999f);
+    amp_env_.SetDecay  (0.001f + fD * 4.999f);
+    amp_env_.SetSustain(fS);
+    amp_env_.SetRelease(0.001f + fR * 7.999f);
 
-    // TODO: render BUF_SZ mono samples into out[] based on `gate` / `cur_note` / `cur_vel`.
-    // for (int i = 0; i < BUF_SZ; i++) out[i] = /* your DSP */;
+    const float freq   = 440.f * std::pow(2.f, (note_ - 69) / 12.f);
+    const float dphase = freq / 44100.f;
+
+    for (int i = 0; i < BUF_SZ; i++) {
+        // naive saw in [-1, 1)
+        float saw = 2.f * phase_ - 1.f;
+        phase_ += dphase;
+        if (phase_ >= 1.f) phase_ -= 1.f;
+
+        const float s = saw * amp_env_.Process() * vel_ * 0.3f;
+        nusaw_out_stereo[i * 2 + 0] = s;
+        nusaw_out_stereo[i * 2 + 1] = s;
+    }
 }
