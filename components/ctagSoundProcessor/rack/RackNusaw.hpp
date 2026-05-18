@@ -67,8 +67,7 @@ private:
 
     std::array<NusawVoice, 4> voices_;
 
-    int findVoiceForNote(int n) const;
-    int allocateVoice(int requested_note);
+    int allocateVoice();
 
     // PolyBLEP-corrected sawtooth oscillator.
     // Returns one sample in [-1, +1] and advances `phase` by `dphase`.

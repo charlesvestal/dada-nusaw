@@ -40,28 +40,17 @@ void RackNusaw::Init(const GrooveBoxRackInitData *initdata) {
     // TODO: initialise your DSP here.
 }
 
-int RackNusaw::findVoiceForNote(int n) const {
-    for (int i = 0; i < (int)voices_.size(); ++i)
-        if (voices_[i].note == n) return i;
-    return -1;
-}
-
-int RackNusaw::allocateVoice(int requested_note) {
-    // Task 10: oldest-finished-or-oldest-playing selection with same-note retrig.
-    // Policy (largely matches NuSaw nusaw_engine.cpp:217-244 find_free_voice(),
-    // with one local addition: same-note retrigger as step 1, since we run 4
-    // voices vs NuSaw's 8 and want rapid same-note repeats to merge cleanly).
+int RackNusaw::allocateVoice() {
+    // Task 10: oldest-finished-or-oldest-playing selection.
+    // Mirrors NuSaw nusaw_engine.cpp:217-244 find_free_voice(): allocate a
+    // fresh voice on every note-on (no same-note short-circuit).
     //
     // Note: our `age` semantics are inverted vs NuSaw — we start at 0 and
     // increment per block, so LARGEST age = oldest-playing. NuSaw uses an
     // incrementing `voice_counter` (largest = newest), so equivalent NuSaw
     // logic finds the SMALLEST age value.
 
-    // 1. Same-note retrigger
-    for (int i = 0; i < (int)voices_.size(); i++)
-        if (voices_[i].note == requested_note) return i;
-
-    // 2. Idle/retired voices first (NuSaw: !active && stage == ENV_OFF, line 219-222).
+    // 1. Idle/retired voices first (NuSaw: !active && stage == ENV_OFF, line 219-222).
     for (int i = 0; i < (int)voices_.size(); i++) {
         auto &v = voices_[i];
         if (v.note < 0) return i;
@@ -69,7 +58,7 @@ int RackNusaw::allocateVoice(int requested_note) {
         if (!v.gate && v.amp_env.GetState() == HELPERS::ctagADSREnv::env_idle) return i;
     }
 
-    // 3. Among released-but-not-finished voices, pick oldest (largest age).
+    // 2. Among released-but-not-finished voices, pick oldest (largest age).
     // (NuSaw: ENV_RELEASE && smallest age, lines 224-233.)
     int best = -1;
     uint32_t best_age = 0;
@@ -81,7 +70,7 @@ int RackNusaw::allocateVoice(int requested_note) {
     }
     if (best >= 0) return best;
 
-    // 4. All voices held — steal oldest-playing (NuSaw last resort, lines 235-243).
+    // 3. All voices held — steal oldest-playing (NuSaw last resort, lines 235-243).
     best = 0;
     best_age = voices_[0].age;
     for (int i = 1; i < (int)voices_.size(); i++) {
@@ -94,7 +83,7 @@ int RackNusaw::allocateVoice(int requested_note) {
 }
 
 void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
-    int idx = allocateVoice(int(note));
+    int idx = allocateVoice();
     auto &v = voices_[idx];
     v.note          = note;
     v.vel           = velocity / 127.f;
@@ -120,12 +109,15 @@ void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
 }
 
 void RackNusaw::noteOff(uint8_t note, uint8_t velocity) {
-    int idx = findVoiceForNote(note);
-    if (idx < 0) return;
-    auto &v = voices_[idx];
-    v.gate = false;
-    v.amp_env.Gate(false);
-    v.filt_env.Gate(false);
+    // Release every voice currently holding `note` (NuSaw nusaw_engine.cpp:286-294).
+    // `&& v.gate` guards against re-gating-off a voice that already entered release.
+    for (auto &v : voices_) {
+        if (v.note == int(note) && v.gate) {
+            v.gate = false;
+            v.amp_env.Gate(false);
+            v.filt_env.Gate(false);
+        }
+    }
 }
 
 void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
