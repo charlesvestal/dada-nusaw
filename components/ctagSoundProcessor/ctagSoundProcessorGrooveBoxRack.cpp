@@ -686,6 +686,11 @@ void ctagSoundProcessorGrooveBoxRack::Process(const ProcessData& data){
             mixRenderOutputMono(ch9_td3.td3_out, ch9.level, ch9.pan, ch9.send1, ch9.send2);
         }
 
+
+        ch9_nusaw.Process(idata);
+        if (ch9_nusaw.enabled) {
+            mixRenderOutputMono(ch9_nusaw.out, ch9.level, ch9.pan, ch9.send1, ch9.send2);
+        }
         ch9_smp.track_length = ch9.track_length;
         ch9_smp.Process(idata);
         if (ch9_smp.enabled) {
@@ -1073,6 +1078,7 @@ void ctagSoundProcessorGrooveBoxRack::Init(std::size_t blockSize, void* blockPtr
     dri.prefix = "ch9_"; ch9.Init(&dri);
     dri.prefix = "ch9_tbd03_"; ch9_td3.Init(&dri);
     dri.prefix = "ch9_smp_"; ch9_smp.Init(&dri);
+    dri.prefix = "ch9_nusaw_"; ch9_nusaw.Init(&dri);
     ch9_render_time = 0;
 
     // dumpMemoryUsage();
@@ -1359,6 +1365,9 @@ void ctagSoundProcessorGrooveBoxRack::buildVoiceRegistry() {
         [this](uint8_t n, uint8_t v) { if (v > 0) ch9_smp.noteOn(n, v); else ch9_smp.noteOff(n, 0); },
         [this](uint8_t n, uint8_t /*v*/) { ch9_smp.noteOff(n, 0); });
 
+    addSynth(8, "nusaw", &ch9_nusaw.enabled, 0,
+        [this](uint8_t n, uint8_t v) { if (v > 0) ch9_nusaw.noteOn(n, v); else ch9_nusaw.noteOff(n, 0); },
+        [this](uint8_t n, uint8_t /*v*/) { ch9_nusaw.noteOff(n, 0); });
     // rackgen:registry-track-8 — auto-inserted voices for track 8 go above this line
 
     // ---- Track 9 (ch10) — synth channel 1 — td3 / ro ----------------------------------
@@ -1789,6 +1798,7 @@ std::string ctagSoundProcessorGrooveBoxRack::GetRoutingSnapshot() const {
     // Track 9
     emitBool("ch9",       ch9.enabled);    emitFloat("ch9.vm",  ch9.volumeMultiplier);
     emitBool("ch9_td3",   ch9_td3.enabled);
+    emitBool("ch9_nusaw", ch9_nusaw.enabled);
     emitBool("ch9_smp",   ch9_smp.enabled);
     // Track 10
     emitBool("ch10",      ch10.enabled);   emitFloat("ch10.vm", ch10.volumeMultiplier);

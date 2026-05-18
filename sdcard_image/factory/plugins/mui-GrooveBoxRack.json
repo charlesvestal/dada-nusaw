@@ -630,6 +630,139 @@
           "type": "int",
           "min": 0,
           "max": 4095
+        },
+        {
+          "id": "ch9_nusaw",
+          "name": "Channel 9 - NuSaw",
+          "type": "group",
+          "params": [
+            {
+              "id": "ch9_nusaw_detune",
+              "name": "Detune",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_spread",
+              "name": "Spread",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_saws",
+              "name": "Saws",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_sub_lvl",
+              "name": "Sub",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_sub_oct",
+              "name": "Sub Oct",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_cutoff",
+              "name": "Cutoff",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_reso",
+              "name": "Reso",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_f_amt",
+              "name": "Env→Filt",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_attack",
+              "name": "A",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_decay",
+              "name": "D",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_sustain",
+              "name": "S",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_release",
+              "name": "R",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_f_a",
+              "name": "F.A",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_f_d",
+              "name": "F.D",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_f_s",
+              "name": "F.S",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_f_r",
+              "name": "F.R",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_vel",
+              "name": "Vel",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            },
+            {
+              "id": "ch9_nusaw_octave",
+              "name": "Octave",
+              "type": "int",
+              "min": 0,
+              "max": 4095
+            }
+          ]
         }
       ]
     },

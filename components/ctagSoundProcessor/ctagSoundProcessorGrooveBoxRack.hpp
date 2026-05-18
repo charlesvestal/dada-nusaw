@@ -70,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "rack/RackFxReverb.hpp"
 #include "rack/RackFxMaster.hpp"
 #include "rack/RackChannelMixer.hpp"
+#include "rack/RackNusaw.hpp"
 
 
 
@@ -270,6 +271,7 @@ namespace CTAG {
 			RackTBD03 ch9_td3;
 			RackChannelMixer ch9;
 			RackRompler ch9_smp;
+						RackNusaw ch9_nusaw;
 			uint32_t ch9_render_time;
 
 			RackTBD03 ch10_td3;
