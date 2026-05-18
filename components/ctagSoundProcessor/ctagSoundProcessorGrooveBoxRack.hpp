@@ -271,7 +271,7 @@ namespace CTAG {
 			RackTBD03 ch9_td3;
 			RackChannelMixer ch9;
 			RackRompler ch9_smp;
-						RackNusaw ch9_nusaw;
+			RackNusaw ch9_nusaw;
 			uint32_t ch9_render_time;
 
 			RackTBD03 ch10_td3;

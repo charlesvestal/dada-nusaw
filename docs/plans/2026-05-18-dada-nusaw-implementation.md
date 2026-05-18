@@ -865,3 +865,4 @@ The user must audition end-to-end and explicitly green-light a PR. Do not run `g
 - Profile on ESP32-P4 hardware; revisit voice count (4 → 8?) and saw count cap (9 → 25?).
 - Add `glide` (portamento) — common request for poly subtractive.
 - Consider patching `rackgen.js` upstream to support `"stereo": true` in the descriptor (we did it by hand in Task 3).
+- Upstream patch to `rackgen.js`: emit `emitBool("chN_<id>", chN_<id>.enabled);` into `GetRoutingSnapshot()` for each added voice. Currently a manual step (see comment in `ctagSoundProcessorGrooveBoxRack.cpp::GetRoutingSnapshot`). Also: fix the 6-tab indentation in the generated `Rack<Name> ch9_<id>;` member declaration in `ctagSoundProcessorGrooveBoxRack.hpp`.

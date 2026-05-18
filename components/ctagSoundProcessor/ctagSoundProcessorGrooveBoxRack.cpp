@@ -1751,6 +1751,10 @@ void ctagSoundProcessorGrooveBoxRack::setTrackMachineByDeviceValue(const uint8_t
 // dump must be byte-identical before/after (`diff -u golden.txt actual.txt` shows
 // zero lines).  Adding a new rack voice requires adding one line here too — that's
 // the regression net catching missed updates.
+// NOTE: rackgen.js does not patch this function. emitBool() lines for
+// hand-added rack voices (e.g. ch9_nusaw) must be inserted manually to
+// match the member declaration order — otherwise rack-lint will report
+// the voice as silent. See docs/plans/2026-05-18-dada-nusaw-implementation.md.
 std::string ctagSoundProcessorGrooveBoxRack::GetRoutingSnapshot() const {
     std::string s;
     s.reserve(2048);
