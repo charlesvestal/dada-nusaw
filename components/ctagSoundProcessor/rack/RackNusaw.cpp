@@ -100,10 +100,13 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         v.amp_env.SetRelease(0.001f + fR * 7.999f);
 
         // Task 9: filter params (per-block) + filter env A/D/S/R.
+        // NuSaw (nusaw_engine.cpp:382-386): Q = 0.5 + reso*19.5, k = 1/Q.
+        // f_amount is unipolar 0..1 → 0..8 octaves of upward env modulation.
         MK_FLT_PAR_ABS_NOCV(fCut, cutoff, 4095.f, 1.f)
         MK_FLT_PAR_ABS_NOCV(fReso, reso, 4095.f, 1.f)
-        MK_FLT_PAR_ABS_NOCV(fFamt, f_amt, 4095.f, 1.f)
-        const float fenv_amt = (fFamt - 0.5f) * 2.f;   // bipolar -1..+1 around center (CC 64)
+        MK_FLT_PAR_ABS_NOCV(fFamt, f_amt, 4095.f, 1.f)   // unipolar 0..1 (NuSaw)
+        const float fq    = 0.5f + fReso * 19.5f;        // Q: 0.5..20 (NuSaw)
+        const float fk    = 1.f / fq;                    // SVF damping (hoisted per-block)
 
         MK_FLT_PAR_ABS_NOCV(fFa, f_a, 4095.f, 1.f)
         MK_FLT_PAR_ABS_NOCV(fFd, f_d, 4095.f, 1.f)
@@ -123,17 +126,28 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         const int saw_count = sawCounts[saw_n_q];
         const int pairs = (saw_count - 1) / 2;                    // 1, 2, 3, 4
 
-        // Task 6: decode detune. NuSaw uses a fractional-frequency curve
-        // (D = f0 * 0.10 * curve(detune)); plan opts for a simpler cents model
-        // with triangular spacing (1, 3, 6, 10). Max ~30 cents at detune=1.
+        // Task 6: detune model — NuSaw fractional-frequency (nusaw_engine.cpp:36, 105-121, 138-145).
+        //  - DETUNE_K_MAX = 0.10 → outermost pair goes to ±10% of f0 at max detune.
+        //  - Piecewise-linear `detune_curve(x)`:
+        //      x<0.1 : x*0.2          (gentle)
+        //      x<0.5 : 0.02 + (x-0.1)*0.575   (moderate)
+        //      else  : 0.25 + (x-0.5)*1.5    (steep)
+        //  - Triangular pair spacing: pair_ratio[k] = k*(k+1) / (M*(M+1)), outermost = 1.0.
         MK_FLT_PAR_ABS_NOCV(fDetune, detune, 4095.f, 1.f)
-        constexpr float detune_cents_max = 30.f;
-        const float tri[4] = {1.f, 3.f, 6.f, 10.f}; // triangular numbers
+        constexpr float DETUNE_K_MAX = 0.10f;
+        float detune_curve;
+        if (fDetune < 0.1f)      detune_curve = fDetune * 0.2f;
+        else if (fDetune < 0.5f) detune_curve = 0.02f + (fDetune - 0.1f) * 0.575f;
+        else                     detune_curve = 0.25f + (fDetune - 0.5f) * 1.5f;
+        const float M_pairs = float(pairs);
+        const float denom = M_pairs * (M_pairs + 1.f);
         float ratios_up[4], ratios_dn[4];
         for (int p = 0; p < pairs; p++) {
-            const float cents = fDetune * detune_cents_max * tri[p];
-            ratios_up[p] = std::pow(2.f,  cents / 1200.f);
-            ratios_dn[p] = std::pow(2.f, -cents / 1200.f);
+            const float kk = float(p + 1);
+            const float pair_ratio = kk * (kk + 1.f) / denom;  // outermost (p=pairs-1) = 1.0
+            const float delta = DETUNE_K_MAX * detune_curve * pair_ratio;
+            ratios_up[p] = 1.f + delta;
+            ratios_dn[p] = 1.f - delta;
         }
 
         // Task 7: sub oscillator (sine), centered, octave offset quantized to {-2, -1, 0}.
@@ -143,11 +157,10 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
         const float sub_oct_mul[3] = {0.25f, 0.5f, 1.f};
         const float sub_dphase = (freq * sub_oct_mul[sub_oct_idx]) / 44100.f;
 
-        // Task 8: per-saw stereo pan-spread with constant-power law.
-        // Center saw stays centered; each detune pair is panned symmetrically outward.
-        // Outermost pair gets full spread; inner pairs progressively narrower.
-        MK_FLT_PAR_ABS_NOCV(fSpread, spread, 4095.f, 1.f)
-
+        // Task 8: per-saw stereo pan (constant-power) — NuSaw model
+        // (nusaw_engine.cpp:147-161). Pans are FIXED at config time, depending
+        // only on pair index k: pan_k = (k/M) * 0.55, capped to ±0.55.
+        // The `spread` knob does NOT modulate pan; it modulates side-voice gain.
         auto setPan = [](float p, float &L, float &R) {
             // constant-power pan: p in [-1, 1], -1 = full left, +1 = full right
             const float a = (p + 1.f) * 0.25f * float(M_PI);   // p → [0, π/2]
@@ -155,33 +168,43 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
             R = std::sin(a);
         };
 
-        // center saw — dead center
+        // center saw — dead center (NuSaw uses 0.7071/0.7071, matches setPan(0))
         setPan(0.f, v.pan_L[0], v.pan_R[0]);
 
-        // detuned pairs — symmetric outward
+        // detuned pairs — fixed positions (NuSaw nusaw_engine.cpp:152)
         for (int p = 0; p < pairs; p++) {
-            const float pos = fSpread * (float(p + 1) / float(pairs));  // outermost = full spread
-            setPan(+pos, v.pan_L[1 + 2 * p], v.pan_R[1 + 2 * p]);  // up-detune pair → right
-            setPan(-pos, v.pan_L[2 + 2 * p], v.pan_R[2 + 2 * p]);  // down-detune pair → left
+            const float pos = (float(p + 1) / float(pairs)) * 0.55f;
+            setPan(+pos, v.pan_L[1 + 2 * p], v.pan_R[1 + 2 * p]);
+            setPan(-pos, v.pan_L[2 + 2 * p], v.pan_R[2 + 2 * p]);
         }
+
+        // Spread now modulates side-voice gain (NuSaw nusaw_engine.cpp:47, 51, 439-440):
+        //   SIDE_GAIN_SCALE = 0.667, SIDE_GAIN_FLOOR = 0.015
+        //   gs = spread^1.5 * SIDE_GAIN_SCALE, floored at 0.015.
+        //   Computed as spread * sqrt(spread) to avoid powf in audio path.
+        MK_FLT_PAR_ABS_NOCV(fSpread, spread, 4095.f, 1.f)
+        constexpr float SIDE_GAIN_SCALE = 0.667f;
+        constexpr float SIDE_GAIN_FLOOR = 0.015f;
+        float gs = fSpread * std::sqrt(fSpread) * SIDE_GAIN_SCALE;
+        if (gs < SIDE_GAIN_FLOOR) gs = SIDE_GAIN_FLOOR;
 
         for (int i = 0; i < BUF_SZ; i++) {
             float L = 0.f, R = 0.f;
 
-            // helper: render saw k at given dphase, accumulate with its pan
-            auto addSaw = [&](int k, float dphase) {
-                const float s = polyBlepSaw(v.saw_phase[k], dphase);
+            // helper: render saw k at given dphase, accumulate with its pan & gain
+            auto addSaw = [&](int k, float dphase, float gain) {
+                const float s = polyBlepSaw(v.saw_phase[k], dphase) * gain;
                 L += s * v.pan_L[k];
                 R += s * v.pan_R[k];
             };
 
-            // center saw at f0
-            addSaw(0, freq / 44100.f);
+            // center saw at f0 (gain 1.0 — NuSaw nusaw_engine.cpp:474)
+            addSaw(0, freq / 44100.f, 1.f);
 
-            // detuned pairs at f0*ratio_up[p] and f0*ratio_dn[p]
+            // detuned pairs at f0*ratio_up[p] and f0*ratio_dn[p], scaled by side gain gs
             for (int p = 0; p < pairs; p++) {
-                addSaw(1 + 2 * p, freq * ratios_up[p] / 44100.f);
-                addSaw(2 + 2 * p, freq * ratios_dn[p] / 44100.f);
+                addSaw(1 + 2 * p, freq * ratios_up[p] / 44100.f, gs);
+                addSaw(2 + 2 * p, freq * ratios_dn[p] / 44100.f, gs);
             }
 
             // crude saw-count norm; Task 12 swaps for 1/sqrt(N).
@@ -202,17 +225,18 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
             // Task 9: filter env step + per-sample cutoff modulation + SVF on L and R.
             const float fenv = v.filt_env.Process();
 
-            // base cutoff: 20 .. 18 kHz on a log curve, modulated by env (±4 octaves max)
-            float cutoff_hz = 20.f * std::pow(900.f, fCut);          // 20 * 900^0 = 20; 20 * 900^1 = 18000
-            cutoff_hz *= std::pow(2.f, fenv_amt * fenv * 4.f);       // ±4 octaves of env modulation
-            cutoff_hz = std::clamp(cutoff_hz, 20.f, 18000.f);
+            // Base cutoff: 20 Hz .. 20 kHz on a log curve (NuSaw nusaw_engine.cpp:422).
+            // Unipolar upward env modulation: 0..8 octaves (NuSaw nusaw_engine.cpp:386, 515).
+            float cutoff_hz = 20.f * std::pow(1000.f, fCut);          // 20..20000
+            cutoff_hz *= std::pow(2.f, fFamt * fenv * 8.f);           // 0..8 octaves upward
+            cutoff_hz = std::clamp(cutoff_hz, 20.f, 20000.f);
 
-            // coefficients (per-sample; could be hoisted to per-block if cutoff weren't env-modulated)
+            // SVF coefficient g is per-sample (cutoff is env-modulated);
+            // damping k is per-block (depends only on fReso, hoisted as fk above).
             const float g = std::tan(float(M_PI) * cutoff_hz / 44100.f);
-            const float k = 2.f - 1.95f * fReso;   // 2.0..0.05 → low to high Q
 
-            L = v.filter_L_.lp(L, g, k);
-            R = v.filter_R_.lp(R, g, k);
+            L = v.filter_L_.lp(L, g, fk);
+            R = v.filter_R_.lp(R, g, fk);
 
             // Scale 0.6f (vs 0.3f single-saw): N-saw mix already normalized by 1/N.
             const float env = v.amp_env.Process() * v.vel * 0.6f;

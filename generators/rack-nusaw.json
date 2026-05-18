@@ -12,7 +12,7 @@
     { "id": "sub_oct", "name": "Sub Oct",  "ctrl": 12, "def": 64 },
     { "id": "cutoff",  "name": "Cutoff",   "ctrl": 13, "def": 96 },
     { "id": "reso",    "name": "Reso",     "ctrl": 14, "def": 32 },
-    { "id": "f_amt",   "name": "Env→Filt", "ctrl": 15, "def": 64 },
+    { "id": "f_amt",   "name": "Env→Filt", "ctrl": 15, "def":  0 },
     { "id": "attack",  "name": "A",        "ctrl": 16, "def":  0 },
     { "id": "decay",   "name": "D",        "ctrl": 17, "def": 32 },
     { "id": "sustain", "name": "S",        "ctrl": 18, "def": 96 },
