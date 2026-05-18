@@ -63,6 +63,8 @@ void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
     for (auto &p : v.saw_phase) {
         p = float(std::rand()) / float(RAND_MAX);
     }
+    // Sub starts at zero-crossing for a clean, deterministic attack.
+    v.sub_phase = 0.f;
     v.amp_env.Gate(true);
 }
 
@@ -114,6 +116,13 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
             ratios_dn[p] = std::pow(2.f, -cents / 1200.f);
         }
 
+        // Task 7: sub oscillator (sine), centered, octave offset quantized to {-2, -1, 0}.
+        MK_FLT_PAR_ABS_NOCV(fSubLvl, sub_lvl, 4095.f, 1.f)
+        MK_FLT_PAR_ABS_NOCV(fSubOct, sub_oct, 4095.f, 1.f)
+        const int sub_oct_idx = std::clamp(int(fSubOct * 3.f), 0, 2);  // 0,1,2 → -2,-1,0
+        const float sub_oct_mul[3] = {0.25f, 0.5f, 1.f};
+        const float sub_dphase = (freq * sub_oct_mul[sub_oct_idx]) / 44100.f;
+
         for (int i = 0; i < BUF_SZ; i++) {
             // center saw at f0
             float mix = polyBlepSaw(v.saw_phase[0], freq / 44100.f);
@@ -123,6 +132,12 @@ void RackNusaw::Process(const GrooveBoxRackProcessData &data) {
                 mix += polyBlepSaw(v.saw_phase[2 + 2 * p], freq * ratios_dn[p] / 44100.f);
             }
             mix /= float(saw_count); // crude norm; Task 12 swaps for 1/sqrt(N).
+
+            // Sub: sine, centered, added AFTER saw normalization so it isn't attenuated by 1/N.
+            v.sub_phase += sub_dphase;
+            if (v.sub_phase >= 1.f) v.sub_phase -= 1.f;
+            const float sub = std::sin(2.f * (float)M_PI * v.sub_phase) * fSubLvl;
+            mix += sub;
 
             // Scale 0.6f (vs 0.3f single-saw): N-saw mix already normalized by 1/N.
             const float s = mix * v.amp_env.Process() * v.vel * 0.6f;
