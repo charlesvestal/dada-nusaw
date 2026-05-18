@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-only
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include "RackSynth.hpp"
 #include "RackNusaw.hpp"
 #include "../ctagSoundProcessorGrooveBoxRack.hpp"
@@ -57,8 +58,11 @@ void RackNusaw::noteOn(uint8_t note, uint8_t velocity) {
     v.vel           = velocity / 127.f;
     v.gate          = true;
     v.age           = 0;
-    // Task 6: reset all N saw phases so detuned bank starts in-phase (punchy attack).
-    std::fill(std::begin(v.saw_phase), std::end(v.saw_phase), 0.f);
+    // Random phase init: avoids audible click when stealing mid-cycle voices.
+    // Each saw starts at a different phase so attacks are punchy without phase coherence.
+    for (auto &p : v.saw_phase) {
+        p = float(std::rand()) / float(RAND_MAX);
+    }
     v.amp_env.Gate(true);
 }
 

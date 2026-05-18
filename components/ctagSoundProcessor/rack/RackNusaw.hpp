@@ -47,11 +47,12 @@ private:
 
     // PolyBLEP-corrected sawtooth oscillator.
     // Returns one sample in [-1, +1] and advances `phase` by `dphase`.
-    // Trailing-discontinuity correction (saw wraps from +1 to -1 at phase=0).
+    // 2-sample PolyBLEP residual for saw wrap (+1 -> -1 at phase=0):
+    //   leading branch  (t < dphase):       corrects the post-wrap sample
+    //   trailing branch (t > 1 - dphase):   corrects the pre-wrap sample
     static inline float polyBlepSaw(float &phase, float dphase) {
         float t = phase;
         float naive = 2.f * t - 1.f;
-        // PolyBLEP correction at discontinuity
         if (t < dphase) {
             float u = t / dphase;
             naive -= (u + u - u * u - 1.f);
